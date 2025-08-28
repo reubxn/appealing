@@ -1,17 +1,17 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback } from "react";
-import { ChevronsUpDown, Check, Info, ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronsUpDown, Check, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { InfoTooltip } from "@/components/ui/info-tooltip";
+
 import { GradeDisplay } from "@/components/ui/grade-display";
+import { RawMarkHelp } from "@/components/ui/raw-mark-help";
 
 // 2025 fitted constants
 const A = 10.34;
 const B = 0.0716;
 
 type SubjectItem = { label: string; hl: number; ol: number };
-
 type SubjectGroup = { group: string; items: SubjectItem[] };
 
 // Full subject set grouped for nicer UI
@@ -98,6 +98,7 @@ const GRADE_PCTS: Record<GradeCode, number> = {
   '7': 0.30,
   '8': 0.00,
 };
+
 function gradeLabel(level: 'HL' | 'OL', code: GradeCode) { return (level === 'HL' ? 'H' : 'O') + code; }
 function thresholdForGrade(total: number, code: GradeCode) { return Math.ceil(total * GRADE_PCTS[code]); }
 function finalFromRaw(total: number, raw: number) {
@@ -130,36 +131,6 @@ function calcPMA(total: number, mark: number) {
   return { pma, rounded, final, capped };
 }
 
-function getPMAImpact(pmaValue: number): { type: 'positive' | 'negative' | 'neutral'; description: string } {
-  if (pmaValue > 0) {
-    return {
-      type: 'positive',
-      description: `PMA adds ${pmaValue} marks to your raw score, improving your final grade.`
-    };
-  } else if (pmaValue < 0) {
-    return {
-      type: 'negative', 
-      description: `PMA subtracts ${Math.abs(pmaValue)} marks from your raw score, lowering your final grade.`
-    };
-  } else {
-    return {
-      type: 'neutral',
-      description: 'PMA has no effect on your raw score.'
-    };
-  }
-}
-
-function getGradeEstimateForPercentage(percentage: number): string {
-  // Map percentages to typical grade boundaries
-  if (percentage >= 0.95) return 'H1/O1';
-  if (percentage >= 0.9) return 'H1/O1';
-  if (percentage >= 0.8) return 'H2/O2';
-  if (percentage >= 0.7) return 'H3/O3';
-  if (percentage >= 0.6) return 'H4/O4';
-  if (percentage >= 0.5) return 'H5/O5';
-  return 'H6+/O6+';
-}
-
 // Small helper
 function cn(...classes: (string | undefined | false)[]) {
   return classes.filter(Boolean).join(" ");
@@ -167,220 +138,412 @@ function cn(...classes: (string | undefined | false)[]) {
 
 function clamp(n: number, min: number, max: number) { return Math.min(max, Math.max(min, n)); }
 
-export default function App() {
-  const [subjectIndex, setSubjectIndex] = useState(0);
-  const [level, setLevel] = useState<"HL" | "OL">("HL");
-  const [mark, setMark] = useState<number>(0);
-  const [targetGrade, setTargetGrade] = useState<GradeCode>('1');
-  const [touchedTarget, setTouchedTarget] = useState(false);
-  const [showPMADetails, setShowPMADetails] = useState(false);
+type SubjectEntry = {
+  id: string;
+  subjectIndex: number;
+  level: "HL" | "OL";
+  mark: number;
+  targetGrade: GradeCode;
+  touchedTarget: boolean;
+};
 
-  const subject = SUBJECTS[subjectIndex];
-  const total = level === "HL" ? subject.hl : subject.ol;
+export default function App() {
+  const [subjects, setSubjects] = useState<SubjectEntry[]>([]);
+  const [activeSubjectId, setActiveSubjectId] = useState<string | null>(null);
+  const [showAddSubject, setShowAddSubject] = useState(false);
+
+  // Form state for adding new subjects
+  const [newSubjectIndex, setNewSubjectIndex] = useState(0);
+  const [newLevel, setNewLevel] = useState<"HL" | "OL">("HL");
+  const [newMark, setNewMark] = useState<number>(0);
+  const [newTargetGrade, setNewTargetGrade] = useState<GradeCode>('1');
+  const [newTouchedTarget, setNewTouchedTarget] = useState(false);
+
+  // Add a new subject
+  const addSubject = () => {
+    const newSubject: SubjectEntry = {
+      id: Date.now().toString(),
+      subjectIndex: newSubjectIndex,
+      level: newLevel,
+      mark: newMark,
+      targetGrade: newTargetGrade,
+      touchedTarget: newTouchedTarget,
+    };
+    setSubjects(prev => [...prev, newSubject]);
+    setActiveSubjectId(newSubject.id);
+    setShowAddSubject(false);
+    // Reset form
+    setNewSubjectIndex(0);
+    setNewLevel("HL");
+    setNewMark(0);
+    setNewTargetGrade('1');
+    setNewTouchedTarget(false);
+  };
+
+  // Remove a subject
+  const removeSubject = (id: string) => {
+    setSubjects(prev => prev.filter(s => s.id !== id));
+    if (activeSubjectId === id) {
+      const remaining = subjects.filter(s => s.id !== id);
+      setActiveSubjectId(remaining.length > 0 ? remaining[0].id : null);
+    }
+  };
+
+  // Update a subject
+  const updateSubject = (id: string, updates: Partial<SubjectEntry>) => {
+    setSubjects(prev => prev.map(s => s.id === id ? { ...s, ...updates } : s));
+  };
+
+  // Get active subject or use form state for new subject
+  const activeSubject = activeSubjectId ? subjects.find(s => s.id === activeSubjectId) : null;
+  const isAddingNew = showAddSubject || (!activeSubject && subjects.length === 0);
+
+  // Current working values (either from active subject or new subject form)
+  const currentSubjectIndex = isAddingNew ? newSubjectIndex : (activeSubject?.subjectIndex ?? 0);
+  const currentLevel = isAddingNew ? newLevel : (activeSubject?.level ?? "HL");
+  const currentMark = isAddingNew ? newMark : (activeSubject?.mark ?? 0);
+  const currentTargetGrade = isAddingNew ? newTargetGrade : (activeSubject?.targetGrade ?? '1');
+  const currentTouchedTarget = isAddingNew ? newTouchedTarget : (activeSubject?.touchedTarget ?? false);
+
+  const subject = SUBJECTS[currentSubjectIndex];
+  const total = currentLevel === "HL" ? subject.hl : subject.ol;
 
   // Keep mark within the new total whenever subject/level changes
   useEffect(() => {
-    setMark((m: number) => clamp(Math.round(m), 0, total));
-  }, [total]);
+    const clampedMark = clamp(Math.round(currentMark), 0, total);
+    if (isAddingNew) {
+      setNewMark(clampedMark);
+    } else if (activeSubject && clampedMark !== currentMark) {
+      updateSubject(activeSubject.id, { mark: clampedMark });
+    }
+  }, [total, currentMark, isAddingNew, activeSubject]);
 
-  const { rounded, capped } = useMemo(() => calcPMA(total, mark), [total, mark]);
+  const { rounded, capped } = useMemo(() => {
+    // Ensure calculations are consistent between server and client
+    if (typeof currentMark !== 'number' || typeof total !== 'number') {
+      return { pma: 0, rounded: 0, final: 0, capped: 0 };
+    }
+    return calcPMA(total, currentMark);
+  }, [total, currentMark]);
 
   // Appeals planner calculations
   const currentGrade = useMemo(() => currentGradeFromFinal(total, capped), [total, capped]);
-  const activeTarget = touchedTarget ? targetGrade : nextBetterGrade(currentGrade);
+  const activeTarget = currentTouchedTarget ? currentTargetGrade : nextBetterGrade(currentGrade);
   const threshold = useMemo(() => thresholdForGrade(total, activeTarget), [total, activeTarget]);
   const marksAwayFinal = Math.max(0, threshold - capped);
   const minRaw = useMemo(() => minRawForFinalAtLeast(total, threshold), [total, threshold]);
-  const rawNeeded = Math.max(0, minRaw - mark);
+  const rawNeeded = Math.max(0, minRaw - currentMark);
 
   // Auto-default target to the next grade up from current final, unless user has chosen manually
   useEffect(() => {
-    if (!touchedTarget) {
+    if (!currentTouchedTarget) {
       const current = currentGradeFromFinal(total, capped);
-      setTargetGrade(nextBetterGrade(current));
+      const nextGrade = nextBetterGrade(current);
+      if (isAddingNew) {
+        setNewTargetGrade(nextGrade);
+      } else if (activeSubject) {
+        updateSubject(activeSubject.id, { targetGrade: nextGrade });
+      }
     }
-  }, [total, capped, level, subjectIndex, touchedTarget]);
+  }, [total, capped, currentLevel, currentSubjectIndex, currentTouchedTarget, isAddingNew, activeSubject]);
+
+  // Update functions that work with both new subject form and existing subjects
+  const updateCurrentSubjectIndex = (index: number) => {
+    if (isAddingNew) {
+      setNewSubjectIndex(index);
+    } else if (activeSubject) {
+      updateSubject(activeSubject.id, { subjectIndex: index });
+    }
+  };
+
+  const updateCurrentLevel = (level: "HL" | "OL") => {
+    if (isAddingNew) {
+      setNewLevel(level);
+    } else if (activeSubject) {
+      updateSubject(activeSubject.id, { level });
+    }
+  };
+
+  const updateCurrentMark = (mark: number) => {
+    if (isAddingNew) {
+      setNewMark(mark);
+    } else if (activeSubject) {
+      updateSubject(activeSubject.id, { mark });
+    }
+  };
+
+  const updateCurrentTargetGrade = (targetGrade: GradeCode, touchedTarget: boolean) => {
+    if (isAddingNew) {
+      setNewTargetGrade(targetGrade);
+      setNewTouchedTarget(touchedTarget);
+    } else if (activeSubject) {
+      updateSubject(activeSubject.id, { targetGrade, touchedTarget });
+    }
+  };
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-start justify-center p-6">
-      <div className="w-full max-w-xl">
+      <div className="w-full max-w-4xl">
         <header className="mb-6">
-          <h1 className="text-2xl md:text-3xl font-bold">LC Appeals Planner</h1>
-          <p className="text-slate-300 mt-1 text-sm">Select subject + level and enter your <span className="font-medium">raw mark</span> (the “Total Marks” on your SEC portal). We’ll tell you how many <span className="font-medium">raw marks to find</span> to reach the next grade boundary.</p>
+          <h1 className="text-2xl md:text-3xl font-bold">Appealing - LC appeals planner</h1>
+          <p className="text-slate-300 mt-1 text-sm">Add your subjects and enter your <span className="font-medium">raw marks</span> (the "Total Marks" on your SEC portal). We'll tell you how many <span className="font-medium">raw marks to find</span> to reach the next grade boundary for each subject, accounting for PMA.</p>
         </header>
 
-        <div className="bg-slate-900/60 rounded-2xl p-4 shadow grid gap-5">
-          <label className="flex flex-col gap-1">
-            <span className="text-sm text-slate-300">Subject</span>
-            <SubjectPicker value={subjectIndex} onChange={setSubjectIndex} />
-          </label>
-
-          <div className="flex gap-3">
-            <Button
-              variant={level === "HL" ? undefined : "secondary"}
-              className={cn("flex-1 rounded-xl border transition focus:outline-none focus:ring-2 focus:ring-indigo-500", level === "HL" ? "bg-indigo-600 text-white border-indigo-500" : "bg-slate-800 text-slate-100 border-slate-700 hover:bg-slate-700")}
-              onClick={() => setLevel("HL")}
-            >
-              Higher Level
-            </Button>
-            <Button
-              variant={level === "OL" ? undefined : "secondary"}
-              className={cn("flex-1 rounded-xl border transition focus:outline-none focus:ring-2 focus:ring-indigo-500", level === "OL" ? "bg-indigo-600 text-white border-indigo-500" : "bg-slate-800 text-slate-100 border-slate-700 hover:bg-slate-700")}
-              onClick={() => setLevel("OL")}
-            >
-              Ordinary Level
-            </Button>
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <span className="text-sm text-slate-300">Your raw mark (out of {total}, before PMA)</span>
-            <MarkInput total={total} mark={mark} onChange={setMark} />
-          </div>
-
-          <div className="rounded-xl bg-slate-900 border border-slate-800 p-4 grid gap-3">
-            <div className="flex justify-between items-center text-base">
-              <div className="flex items-center gap-2">
-                <InfoTooltip 
-                  content="PMA stands for Predicted Mark Adjustment. It's a statistical adjustment applied to your raw marks to account for variations in exam difficulty between years."
-                  position="top"
+        <div className="grid gap-6">
+          {/* Subjects Overview */}
+          {subjects.length > 0 && (
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-lg font-semibold">Your Subjects ({subjects.length})</h2>
+                <Button
+                  onClick={() => setShowAddSubject(true)}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl px-4 py-2 flex items-center gap-2"
                 >
-                  <span className="font-medium flex items-center gap-1 cursor-help">
-                    PMA
-                    <Info className="h-4 w-4 text-slate-400" />
-                  </span>
-                </InfoTooltip>
+                  <Plus className="w-4 h-4" />
+                  Add Subject
+                </Button>
               </div>
-              <span className={cn(
-                "text-xl font-bold",
-                rounded > 0 ? "text-green-400" : rounded < 0 ? "text-red-400" : "text-slate-100"
-              )}>
-                {Number.isFinite(rounded) ? (rounded > 0 ? `+${rounded}` : rounded) : 0}
-              </span>
-            </div>
-            
-            <div className="flex justify-between text-base">
-              <span className="font-medium">Final mark</span>
-              <span className="text-xl font-bold">{capped}</span>
-            </div>
+              <div className="grid gap-3">
+                {subjects.map((subj) => {
+                  const subjData = SUBJECTS[subj.subjectIndex];
+                  const subjTotal = subj.level === "HL" ? subjData.hl : subjData.ol;
+                  const { capped: subjCapped } = calcPMA(subjTotal, subj.mark);
+                  const subjCurrentGrade = currentGradeFromFinal(subjTotal, subjCapped);
+                  const subjActiveTarget = subj.touchedTarget ? subj.targetGrade : nextBetterGrade(subjCurrentGrade);
+                  const subjThreshold = thresholdForGrade(subjTotal, subjActiveTarget);
+                  const subjMinRaw = minRawForFinalAtLeast(subjTotal, subjThreshold);
+                  const subjRawNeeded = Math.max(0, subjMinRaw - subj.mark);
 
-            {/* PMA Impact Information */}
-            {mark > 0 && (
-              <div className={cn(
-                "text-xs p-2 rounded-lg border",
-                rounded > 0 ? "bg-green-950/30 border-green-800/30 text-green-300" :
-                rounded < 0 ? "bg-red-950/30 border-red-800/30 text-red-300" :
-                "bg-slate-800/30 border-slate-700/30 text-slate-300"
-              )}>
-                {getPMAImpact(rounded).description}
-              </div>
-            )}
-
-            {/* Expandable PMA Calculation Details */}
-            <button
-              type="button"
-              onClick={() => setShowPMADetails(!showPMADetails)}
-              className="flex items-center justify-between text-sm text-slate-400 hover:text-slate-300 transition-colors"
-            >
-              <span>How is PMA calculated?</span>
-              {showPMADetails ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-            </button>
-
-            {showPMADetails && (
-              <div className="text-sm text-slate-300 bg-slate-950/40 border border-slate-800 rounded-lg p-3 grid gap-2">
-                <div className="font-medium text-slate-200">PMA Calculation Formula:</div>
-                <div className="font-mono text-xs bg-slate-900 p-2 rounded border border-slate-800">
-                  PMA = {A} × (total marks ÷ 100) - {B} × raw mark
-                </div>
-                <div className="grid gap-1 text-xs">
-                  <div>• <span className="font-medium">Your calculation:</span> {A} × ({total} ÷ 100) - {B} × {mark}</div>
-                  <div>• <span className="font-medium">Raw PMA:</span> {Number.isFinite(calcPMA(total, mark).pma) ? calcPMA(total, mark).pma.toFixed(2) : '0.00'}</div>
-                  <div>• <span className="font-medium">Rounded PMA:</span> {Number.isFinite(rounded) ? rounded : 0}</div>
-                  <div>• <span className="font-medium">Final mark:</span> {mark} + {Number.isFinite(rounded) ? rounded : 0} = {capped} (capped at {total})</div>
-                </div>
-                <div className="text-xs text-slate-400 mt-1">
-                  PMA helps standardize marks across different exam years by adjusting for difficulty variations.
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Current Grade Display */}
-          {mark > 0 && (
-            <GradeDisplay
-              currentGrade={currentGrade}
-              level={level}
-              finalMark={capped}
-              total={total}
-              targetGrade={activeTarget}
-              showProgression={activeTarget !== currentGrade}
-            />
-          )}
-
-          {/* Appeals planner */}
-          <div className="rounded-2xl bg-slate-900 border border-slate-800 p-4 grid gap-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="text-sm text-slate-300">Target grade</div>
-                <div className="text-lg font-semibold">{gradeLabel(level, activeTarget)}</div>
-              </div>
-              {!touchedTarget ? (
-                <button
-                  type="button"
-                  className="text-sm text-indigo-400 hover:text-indigo-300 underline"
-                  onClick={() => { setTouchedTarget(true); setTargetGrade(activeTarget); }}
-                >
-                  Aim higher
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="text-sm text-slate-400 hover:text-slate-300 underline"
-                  onClick={() => { setTouchedTarget(false); }}
-                >
-                  Reset to next boundary
-                </button>
-              )}
-            </div>
-
-            {/* Big primary stat */}
-            <div className="rounded-xl bg-slate-950/40 border border-slate-800 p-4">
-              <div className="text-sm text-slate-300">Raw marks to find</div>
-              <div className="text-3xl font-bold">{rawNeeded}</div>
-            </div>
-
-            {/* Details */}
-            <div className="rounded-xl bg-slate-950/40 border border-slate-800 p-3 grid gap-2 text-sm">
-              <div className="flex justify-between"><span>Boundary for {gradeLabel(level, activeTarget)}</span><span className="font-medium">{threshold} / {total}</span></div>
-              <div className="flex justify-between"><span>Marks away (final)</span><span className="font-medium">{marksAwayFinal}</span></div>
-            </div>
-
-            {/* Optional picker when aiming higher */}
-            {touchedTarget && (
-              <div className="flex flex-wrap gap-2 pt-1">
-                {GRADE_BANDS.map((code) => {
-                  const selected = activeTarget === code;
                   return (
-                    <button
-                      key={code}
-                      type="button"
-                      onClick={() => { setTargetGrade(code); }}
+                    <div
+                      key={subj.id}
                       className={cn(
-                        "px-3 py-1.5 rounded-lg text-sm border transition",
-                        selected ? "bg-indigo-600 text-white border-indigo-500" : "bg-slate-800 text-slate-100 border-slate-700 hover:bg-slate-700"
+                        "p-3 rounded-xl border cursor-pointer transition-all",
+                        activeSubjectId === subj.id
+                          ? "bg-indigo-600/20 border-indigo-500"
+                          : "bg-slate-800 border-slate-700 hover:bg-slate-750"
                       )}
-                      aria-pressed={selected}
+                      onClick={() => {
+                        setActiveSubjectId(subj.id);
+                        setShowAddSubject(false);
+                      }}
                     >
-                      {gradeLabel(level, code)}
-                    </button>
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="font-medium">{subjData.label} ({subj.level})</div>
+                          <div className="text-sm text-slate-400">
+                            Current: {gradeLabel(subj.level, subjCurrentGrade)} → Target: {gradeLabel(subj.level, subjActiveTarget)}
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-sm font-medium">
+                            {subjRawNeeded > 0 ? `+${subjRawNeeded} marks needed` : "Target achieved"}
+                          </div>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeSubject(subj.id);
+                            }}
+                            className="text-xs text-slate-400 hover:text-red-400 mt-1 flex items-center gap-1"
+                          >
+                            <X className="w-3 h-3" />
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   );
                 })}
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
+          {/* Add Subject Button (when no subjects) */}
+          {subjects.length === 0 && !showAddSubject && (
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center">
+              <h2 className="text-lg font-semibold mb-2">Get Started</h2>
+              <p className="text-slate-400 mb-4">Add your first subject to start planning your appeals</p>
+              <Button
+                onClick={() => setShowAddSubject(true)}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl px-6 py-3 flex items-center gap-2 mx-auto"
+              >
+                <Plus className="w-4 h-4" />
+                Add Your First Subject
+              </Button>
+            </div>
+          )}
+
+          {/* Input Section - Show when adding new subject or editing existing */}
+          {(showAddSubject || activeSubject) && (
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow grid gap-5">
+              <div className="grid gap-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-semibold text-slate-100">
+                    {isAddingNew ? "Add New Subject" : `Edit ${SUBJECTS[currentSubjectIndex].label}`}
+                  </h2>
+                  <div className="flex gap-2">
+                    {isAddingNew && (
+                      <Button
+                        onClick={addSubject}
+                        disabled={currentMark === 0}
+                        className="bg-green-600 hover:bg-green-700 text-white rounded-xl px-4 py-2"
+                      >
+                        Add Subject
+                      </Button>
+                    )}
+                    {showAddSubject && subjects.length > 0 && (
+                      <Button
+                        onClick={() => setShowAddSubject(false)}
+                        variant="secondary"
+                        className="text-sm"
+                      >
+                        Cancel
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-sm text-slate-300">Subject</span>
+                  <SubjectPicker value={currentSubjectIndex} onChange={updateCurrentSubjectIndex} />
+                </label>
+
+                <div className="grid gap-2">
+                  <span className="text-sm text-slate-300">Level</span>
+                  <div className="flex gap-3">
+                    <Button
+                      variant={currentLevel === "HL" ? "default" : "secondary"}
+                      className={cn("flex-1 rounded-xl border transition focus:outline-none focus:ring-2 focus:ring-indigo-500", currentLevel === "HL" ? "bg-indigo-600 text-white border-indigo-500" : "bg-slate-800 text-slate-100 border-slate-700 hover:bg-slate-700")}
+                      onClick={() => updateCurrentLevel("HL")}
+                    >
+                      Higher Level
+                    </Button>
+                    <Button
+                      variant={currentLevel === "OL" ? "default" : "secondary"}
+                      className={cn("flex-1 rounded-xl border transition focus:outline-none focus:ring-2 focus:ring-indigo-500", currentLevel === "OL" ? "bg-indigo-600 text-white border-indigo-500" : "bg-slate-800 text-slate-100 border-slate-700 hover:bg-slate-700")}
+                      onClick={() => updateCurrentLevel("OL")}
+                    >
+                      Ordinary Level
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-slate-300">Your <span className="font-bold text-indigo-400">raw</span> mark (out of {total}, before PMA)</span>
+                    <RawMarkHelp />
+                  </div>
+                  <MarkInput total={total} mark={currentMark} onChange={updateCurrentMark} />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Target Grade Selector - Right after raw mark input */}
+          {(showAddSubject || activeSubject) && currentMark > 0 && (
+            <div className="rounded-xl bg-slate-900 border border-slate-800 p-4 grid gap-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-lg font-semibold text-slate-100">Target Grade</h3>
+                  <p className="text-sm text-slate-400 mt-1">Choose the grade you want to appeal for</p>
+                </div>
+                <div className="text-right">
+                  <div className="text-sm text-slate-300">Current (after PMA): {gradeLabel(currentLevel, currentGrade)}</div>
+                  <div className="text-lg font-bold text-indigo-400">Target: {gradeLabel(currentLevel, activeTarget)}</div>
+                </div>
+              </div>
+
+              <div className="grid gap-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium text-slate-300">Select your target grade:</span>
+                  {currentTouchedTarget && (
+                    <button
+                      type="button"
+                      className="text-xs text-slate-400 hover:text-slate-300 underline"
+                      onClick={() => updateCurrentTargetGrade(nextBetterGrade(currentGrade), false)}
+                    >
+                      Reset to next grade
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  {GRADE_BANDS.map((code) => {
+                    const selected = activeTarget === code;
+                    const isCurrent = currentGrade === code;
+                    const isWorse = Number(code) > Number(currentGrade);
+                    const gradeThreshold = thresholdForGrade(total, code);
+                    const marksNeeded = Math.max(0, minRawForFinalAtLeast(total, gradeThreshold) - currentMark);
+
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => updateCurrentTargetGrade(code, true)}
+                        disabled={isWorse}
+                        className={cn(
+                          "p-3 rounded-lg text-sm border transition-all relative",
+                          selected && !isCurrent ? "bg-indigo-600 text-white border-indigo-500 ring-2 ring-indigo-400/50" :
+                            isCurrent ? "bg-green-600/20 text-green-400 border-green-500/50" :
+                              isWorse ? "bg-slate-800/50 text-slate-500 border-slate-700/50 cursor-not-allowed opacity-50" :
+                                "bg-slate-800 text-slate-100 border-slate-700 hover:bg-slate-700 hover:border-slate-600"
+                        )}
+                        title={
+                          isCurrent ? "Your current grade" :
+                            isWorse ? "Below your current grade" :
+                              `Need ${marksNeeded} more raw marks`
+                        }
+                      >
+                        <div className="font-bold">{gradeLabel(currentLevel, code)}</div>
+                        <div className="text-xs opacity-75 mt-1">
+                          {isCurrent ? "Current" :
+                            isWorse ? "—" :
+                              `+${marksNeeded}`}
+                        </div>
+                        {selected && !isCurrent && (
+                          <div className="absolute -top-1 -right-1 w-3 h-3 bg-indigo-400 rounded-full"></div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Results Section */}
+          {(showAddSubject || activeSubject) && currentMark > 0 && (
+            <div className="grid gap-4">
+              {/* Current Grade Display */}
+              <GradeDisplay
+                currentGrade={currentGrade}
+                level={currentLevel}
+                finalMark={capped}
+                total={total}
+                targetGrade={activeTarget}
+                showProgression={activeTarget !== currentGrade}
+                rawMark={currentMark}
+                rawMarksNeeded={rawNeeded}
+                targetThreshold={threshold}
+                marksAwayFinal={marksAwayFinal}
+              />
+            </div>
+          )}
         </div>
 
-
+        {/* Footer */}
+        <footer className="mt-12 pt-6 border-t border-slate-800 text-center">
+          <p className="text-slate-400 text-sm">
+            Made by{" "}
+            <a
+              href="https://github.com/reubxn"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-indigo-400 hover:text-indigo-300 transition-colors"
+            >
+              reubxn
+            </a>
+          </p>
+        </footer>
       </div>
     </div>
   );
@@ -448,7 +611,6 @@ function SubjectPicker({ value, onChange }: { value: number; onChange: (i: numbe
   );
 }
 
-
 // Fancy number input: stepper + slider + quick % chips
 type MarkInputProps = { total: number; mark: number; onChange: (n: number) => void };
 function MarkInput({ total, mark, onChange }: MarkInputProps) {
@@ -477,8 +639,6 @@ function MarkInput({ total, mark, onChange }: MarkInputProps) {
     if (e.key === "ArrowUp") { e.preventDefault(); setClamped(mark + 1); }
     if (e.key === "ArrowDown") { e.preventDefault(); setClamped(mark - 1); }
   };
-
-  const chips = [0.5, 0.6, 0.7, 0.8, 0.9, 0.95];
 
   return (
     <div className="flex flex-col gap-3">
@@ -533,39 +693,6 @@ function MarkInput({ total, mark, onChange }: MarkInputProps) {
         onChange={(e: React.ChangeEvent<HTMLInputElement>) => setClamped(parseInt(e.target.value, 10))}
         className="w-full accent-indigo-600"
       />
-
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-slate-400">Grade boundary estimates:</span>
-          <InfoTooltip 
-            content="These percentages represent typical grade boundaries. Click any chip to quickly set your mark to that percentage of the total marks."
-            position="top"
-          >
-            <Info className="h-3 w-3 text-slate-400 cursor-help" />
-          </InfoTooltip>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {chips.map((p) => {
-            const target = Math.round(total * p);
-            const gradeEstimate = getGradeEstimateForPercentage(p);
-            return (
-              <InfoTooltip
-                key={p}
-                content={`${Math.round(p * 100)}% typically represents a ${gradeEstimate} grade boundary. Click to set your mark to ${target}.`}
-                position="top"
-              >
-                <button
-                  type="button"
-                  onClick={() => setClamped(target)}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs transition-colors"
-                >
-                  {Math.round(p * 100)}% ({target})
-                </button>
-              </InfoTooltip>
-            );
-          })}
-        </div>
-      </div>
     </div>
   );
 }
