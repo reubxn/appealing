@@ -152,6 +152,32 @@ export default function App() {
   const [activeSubjectId, setActiveSubjectId] = useState<string | null>(null);
   const [showAddSubject, setShowAddSubject] = useState(false);
 
+  // Load subjects from localStorage on mount
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('appeals-subjects');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        setSubjects(parsed);
+        // Set active subject to the first one if any exist
+        if (parsed.length > 0) {
+          setActiveSubjectId(parsed[0].id);
+        }
+      }
+    } catch (error) {
+      console.warn('Failed to load subjects from localStorage:', error);
+    }
+  }, []);
+
+  // Save subjects to localStorage whenever they change
+  useEffect(() => {
+    try {
+      localStorage.setItem('appeals-subjects', JSON.stringify(subjects));
+    } catch (error) {
+      console.warn('Failed to save subjects to localStorage:', error);
+    }
+  }, [subjects]);
+
   // Form state for adding new subjects
   const [newSubjectIndex, setNewSubjectIndex] = useState(0);
   const [newLevel, setNewLevel] = useState<"HL" | "OL">("HL");
