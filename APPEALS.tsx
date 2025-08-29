@@ -78,7 +78,7 @@ const SUBJECT_GROUPS: SubjectGroup[] = [
       { label: "Engineering", hl: 400, ol: 400 },
       { label: "Construction Studies", hl: 400, ol: 400 },
       { label: "Home Economics", hl: 400, ol: 400 },
-      { label: "Physical Education", hl: 400, ol: 400 },
+      { label: "Physical Education", hl: 500, ol: 500 },
     ],
   },
 ];
