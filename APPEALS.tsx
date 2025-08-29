@@ -47,7 +47,7 @@ const SUBJECT_GROUPS: SubjectGroup[] = [
     group: "Humanities",
     items: [
       { label: "History", hl: 400, ol: 400 },
-      { label: "Geography", hl: 400, ol: 400 },
+      { label: "Geography", hl: 500, ol: 500 },
       { label: "Classical Studies", hl: 400, ol: 400 },
       { label: "Religious Education", hl: 400, ol: 400 },
       { label: "Politics & Society", hl: 400, ol: 400 },
