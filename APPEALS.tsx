@@ -6,6 +6,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 
 import { GradeDisplay } from "@/components/ui/grade-display";
 import { RawMarkHelp } from "@/components/ui/raw-mark-help";
+import { cn } from "@/lib/utils";
 
 // 2025 fitted constants
 const A = 10.34;
@@ -131,11 +132,6 @@ function calcPMA(total: number, mark: number) {
   return { pma, rounded, final, capped };
 }
 
-// Small helper
-function cn(...classes: (string | undefined | false)[]) {
-  return classes.filter(Boolean).join(" ");
-}
-
 function clamp(n: number, min: number, max: number) { return Math.min(max, Math.max(min, n)); }
 
 type SubjectEntry = {
@@ -147,7 +143,7 @@ type SubjectEntry = {
   touchedTarget: boolean;
 };
 
-export default function App() {
+export default function Appeals() {
   const [subjects, setSubjects] = useState<SubjectEntry[]>([]);
   const [activeSubjectId, setActiveSubjectId] = useState<string | null>(null);
   const [showAddSubject, setShowAddSubject] = useState(false);
@@ -164,8 +160,8 @@ export default function App() {
           setActiveSubjectId(parsed[0].id);
         }
       }
-    } catch (error) {
-      console.warn('Failed to load subjects from localStorage:', error);
+    } catch {
+      // localStorage unavailable or invalid data; start with empty list
     }
   }, []);
 
@@ -173,8 +169,8 @@ export default function App() {
   useEffect(() => {
     try {
       localStorage.setItem('appeals-subjects', JSON.stringify(subjects));
-    } catch (error) {
-      console.warn('Failed to save subjects to localStorage:', error);
+    } catch {
+      // localStorage unavailable; state remains in memory
     }
   }, [subjects]);
 

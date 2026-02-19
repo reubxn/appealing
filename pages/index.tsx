@@ -1,6 +1,6 @@
 import dynamic from 'next/dynamic';
 
-const Appeals = dynamic(() => import('../APPEALS'), {
+const Appeals = dynamic(() => import('../Appeals'), {
   ssr: false,
   loading: () => (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center">

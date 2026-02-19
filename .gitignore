@@ -19,9 +19,11 @@ dist/
 .env.test.local
 .env.production.local
 
-# IDE
+# IDE / internal tooling
 .vscode/
 .idea/
+.kiro/
+.cursor/
 
 # OS
 .DS_Store
